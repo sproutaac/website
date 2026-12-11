@@ -7,7 +7,7 @@ Sprout exists because AAC devices and apps are prohibitively expensive ($149–$
 ## Key facts
 
 - Price: free forever, no subscription, no paywall, no ads
-- Status: v0.1.0 (MVP) released September 2026 as a macOS build on GitHub (https://github.com/sproutaac/app/releases); not yet in the App Store or Google Play
+- Status: v0.1.1 (fixes) released December 2026, after the v0.1.0 MVP in September 2026, as a macOS build on GitHub (https://github.com/sproutaac/app/releases); not yet in the App Store or Google Play
 - Platforms: macOS today; iOS and Android planned (built in Flutter)
 - License: open source, GPL v3
 - Offline-first: works with no internet once a board is set up (symbols download the first time they're shown, then stay on the device); child data never leaves the device
@@ -22,7 +22,7 @@ Sprout exists because AAC devices and apps are prohibitively expensive ($149–$
 - On-device word prediction (bigram model, per child, no data leaves the device)
 - High contrast theme and OpenDyslexic font
 - Visual scanning (physical switch input coming)
-- Planned (https://github.com/sproutaac/app/milestones): v0.1.1 fixes (symbol search, board colors); v0.2 iPad, iPhone and Android test builds, a beta, local backup and restore; v0.3 Open Board Format (OBF) import/export and board sharing; v0.4 switch scanning, 42- and 84-cell grids, Spanish; v1.0 App Store and Google Play. After v1.0: eye gaze, optional encrypted cloud backup, therapist dashboard, community board library.
+- Planned (https://github.com/sproutaac/app/milestones): v0.2 iPad, iPhone and Android test builds, a beta, local backup and restore; v0.3 Open Board Format (OBF) import/export and board sharing; v0.4 switch scanning, 42- and 84-cell grids, Spanish; v1.0 App Store and Google Play. After v1.0: eye gaze, optional encrypted cloud backup, therapist dashboard, community board library.
 
 ## Brand
 
