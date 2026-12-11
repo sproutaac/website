@@ -611,6 +611,58 @@
       line-height: 1.65;
     }
 
+    /* ── SEE IT IN ACTION (app screenshots) ────────────────────────── */
+    .screens {
+      padding: 0 60px 110px;
+      max-width: 1100px;
+      margin: 0 auto;
+    }
+    .screens-header { max-width: 560px; margin-bottom: 48px; }
+    .screens-sub { font-size: 16px; color: var(--muted); line-height: 1.6; margin-top: 14px; }
+    .screens-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 24px;
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    .screen-shot {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 3 / 4;
+      border-radius: 18px;
+      border: 1px solid var(--line);
+      background: white;
+      box-shadow: 0 1px 2px rgba(15,92,46,0.06), 0 12px 32px -12px rgba(15,92,46,0.22);
+    }
+    .screen-title {
+      font-family: var(--font-serif);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--charcoal);
+      margin: 18px 0 6px;
+    }
+    .screen-body { font-size: 14.5px; color: var(--muted); line-height: 1.6; }
+    @media (max-width: 960px) {
+      .screens-grid { grid-template-columns: repeat(2, 1fr); gap: 32px 24px; }
+    }
+    @media (max-width: 600px) {
+      .screens { padding: 0 0 80px; }
+      .screens-header { padding: 0 24px; }
+      /* Phones: swipe sideways, next screenshot peeking in */
+      .screens-grid {
+        display: flex;
+        gap: 16px;
+        overflow-x: auto;
+        scroll-snap-type: x mandatory;
+        padding: 4px 24px 12px;
+        scroll-padding: 0 24px;
+      }
+      .screens-grid > li { flex: 0 0 72%; scroll-snap-align: start; }
+    }
+
     /* ── FOR WHOM ──────────────────────────────────────────────────── */
     .forwhom {
       background: var(--warm);
@@ -1514,7 +1566,7 @@
         <div class="feature-card reveal">
           <div class="feature-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/></svg></div>
           <h3 class="feature-title">Fully customizable</h3>
-          <p class="feature-body">Add symbols from a library of thousands. Change labels, colors, and layouts. Your child's board, your way. Importing boards from your SLP is coming in v0.2.</p>
+          <p class="feature-body">Add symbols from a library of thousands. Change labels, colors, and layouts. Your child's board, your way. Importing boards from your SLP is coming in v0.3.</p>
         </div>
         <div class="feature-card reveal">
           <div class="feature-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
@@ -1530,9 +1582,42 @@
         <div class="feature-card reveal">
           <div class="feature-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/></svg></div>
           <h3 class="feature-title">SLP collaboration</h3>
-          <p class="feature-body">Coming in v0.2: therapists will be able to share boards directly with families, in the industry-standard OBF format so boards work across apps and devices.</p>
+          <p class="feature-body">Coming in v0.3: therapists will be able to share boards directly with families, in the industry-standard OBF format so boards work across apps and devices.</p>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- SEE IT IN ACTION -->
+  <section>
+    <div class="screens" id="screenshots">
+      <div class="screens-header reveal">
+        <p class="section-eyebrow">See it in action</p>
+        <h2 class="section-headline">What Sprout looks like <em>today.</em></h2>
+        <p class="screens-sub">Screenshots from the current build, at iPad proportions.</p>
+      </div>
+      <ul class="screens-grid">
+        <li class="reveal">
+          <img class="screen-shot" src="/screenshots/onboarding-600.webp" srcset="/screenshots/onboarding-600.webp 600w, /screenshots/onboarding-1200.webp 1200w" sizes="(max-width: 600px) 72vw, (max-width: 960px) 45vw, 240px" width="600" height="800" loading="lazy" decoding="async" alt="Sprout's setup screen asking for a child's name, age and how they'll use the app, filled in for a child named Maya, age 5 to 7, using a touch screen.">
+          <h3 class="screen-title">Set up in minutes</h3>
+          <p class="screen-body">Three quick questions, then a starter board picked for your child's age.</p>
+        </li>
+        <li class="reveal">
+          <img class="screen-shot" src="/screenshots/board-600.webp" srcset="/screenshots/board-600.webp 600w, /screenshots/board-1200.webp 1200w" sizes="(max-width: 600px) 72vw, (max-width: 960px) 45vw, 240px" width="600" height="800" loading="lazy" decoding="async" alt="Maya's communication board: sixteen color-coded symbol buttons such as I, more, stop, help, want and play. The sentence bar at the top reads I want, play.">
+          <h3 class="screen-title">Tap to talk</h3>
+          <p class="screen-body">Each tap speaks a word and adds it to the sentence bar. Buttons never move once they're set.</p>
+        </li>
+        <li class="reveal">
+          <img class="screen-shot" src="/screenshots/editor-600.webp" srcset="/screenshots/editor-600.webp 600w, /screenshots/editor-1200.webp 1200w" sizes="(max-width: 600px) 72vw, (max-width: 960px) 45vw, 240px" width="600" height="800" loading="lazy" decoding="async" alt="The Edit Cell sheet for the play button, with fields for its label, symbol, color, action and spoken text.">
+          <h3 class="screen-title">Make it theirs</h3>
+          <p class="screen-body">Change any button's word, picture, color or what it says, behind a caregiver PIN.</p>
+        </li>
+        <li class="reveal">
+          <img class="screen-shot" src="/screenshots/symbol-search-600.webp" srcset="/screenshots/symbol-search-600.webp 600w, /screenshots/symbol-search-1200.webp 1200w" sizes="(max-width: 600px) 72vw, (max-width: 960px) 45vw, 240px" width="600" height="800" loading="lazy" decoding="async" alt="Symbol search for the word dog, showing several dog pictures from the ARASAAC library.">
+          <h3 class="screen-title">Find the right picture</h3>
+          <p class="screen-body">Search thousands of free ARASAAC symbols to add your child's favorite things.</p>
+        </li>
+      </ul>
     </div>
   </section>
 
@@ -1560,8 +1645,8 @@
           <h3 class="audience-headline">"I need something I can confidently recommend."</h3>
           <p class="audience-body">Sprout uses industry-standard core vocabulary, Fitzgerald Key color coding, and ARASAAC imagery. It speaks the same language your practice does.</p>
           <ul class="audience-list">
-            <li>OBF import/export, compatible with other AAC systems <em>(coming in v0.2)</em></li>
-            <li>Push boards directly to families without them paying a cent <em>(coming in v0.2)</em></li>
+            <li>OBF import/export, compatible with other AAC systems <em>(coming in v0.3)</em></li>
+            <li>Push boards directly to families without them paying a cent <em>(coming in v0.3)</em></li>
             <li>Motor planning stability: cells never move on the child</li>
             <li>Open source — transparent, auditable, trustworthy</li>
           </ul>
