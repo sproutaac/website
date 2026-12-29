@@ -22,7 +22,7 @@ Sprout exists because AAC devices and apps are prohibitively expensive ($149–$
 - On-device word prediction (bigram model, per child, no data leaves the device)
 - High contrast theme and OpenDyslexic font
 - Visual scanning (physical switch input coming)
-- Planned (https://github.com/sproutaac/app/milestones): v0.2 iPad, iPhone and Android test builds, a beta, local backup and restore; v0.3 Open Board Format (OBF) import/export and board sharing; v0.4 switch scanning, 42- and 84-cell grids, Spanish; v1.0 App Store and Google Play. After v1.0: eye gaze, optional encrypted cloud backup, therapist dashboard, community board library.
+- Planned (https://github.com/sproutaac/app/milestones): v0.2 local backup and restore, a word prediction strip, profile photos and a phone/tablet layout pass; v0.3 Open Board Format (OBF) import/export and board sharing; v0.4 switch scanning, 42- and 84-cell grids, Spanish; v1.0 iPad, iPhone and Android test builds, a beta with families and SLPs, then App Store and Google Play. After v1.0: eye gaze, optional encrypted cloud backup, therapist dashboard, community board library.
 
 ## Brand
 
