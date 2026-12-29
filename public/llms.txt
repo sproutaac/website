@@ -7,6 +7,7 @@ Sprout exists because AAC devices and apps are prohibitively expensive ($149–$
 ## Key facts
 
 - Price: free forever, no subscription, no paywall, no ads
+- Made by: Matthew Sullivan (https://matthewsullivan.dev), a software engineer in Arizona. Sprout is an independent open-source project, not a company, and has not yet been reviewed by speech-language pathologists (SLP-reviewed starter boards are planned for v1.0).
 - Status: v0.1.1 (fixes) released December 2026, after the v0.1.0 MVP in September 2026, as a macOS build on GitHub (https://github.com/sproutaac/app/releases); not yet in the App Store or Google Play
 - Platforms: macOS today; iOS and Android planned (built in Flutter)
 - License: open source, GPL v3
@@ -20,8 +21,8 @@ Sprout exists because AAC devices and apps are prohibitively expensive ($149–$
 - Native offline text-to-speech (no API key, no internet required)
 - PIN-gated caregiver edit mode
 - On-device word prediction (bigram model, per child, no data leaves the device)
-- High contrast theme and OpenDyslexic font
-- Visual scanning (physical switch input coming)
+- High contrast colors when the device's Increase Contrast setting is on (an OpenDyslexic font option is planned)
+- Visual scanning (physical switch input planned for v0.4; eye gaze after v1.0)
 - Planned (https://github.com/sproutaac/app/milestones): v0.2 local backup and restore, a word prediction strip, profile photos and a phone/tablet layout pass; v0.3 Open Board Format (OBF) import/export and board sharing; v0.4 switch scanning, 42- and 84-cell grids, Spanish; v1.0 iPad, iPhone and Android test builds, a beta with families and SLPs, then App Store and Google Play. After v1.0: eye gaze, optional encrypted cloud backup, therapist dashboard, community board library.
 
 ## Brand
