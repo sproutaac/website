@@ -90,24 +90,71 @@ function keepAudioAwake() {
 }
 
 // ── Tablet demo interaction ───────────────────────────────────
+// Works like the app's board (v0.2.0): each tap speaks a word and adds it to
+// the sentence, Speak says the whole sentence, and suggested next words show
+// under the sentence bar. The app learns suggestions from the child's own
+// taps; the demo starts from a few common pairs.
+const DEMO_NEXT = {
+  'I': ['want', 'like', 'have'], 'want': ['play', 'eat', 'drink'],
+  'like': ['play', 'that'], 'more': ['eat', 'drink', 'play'],
+  'go': ['play', 'stop'], 'eat': ['more', 'all done'],
+  'drink': ['more', 'all done'], 'play': ['more', 'all done'],
+  'help': ['more', 'stop'], "don't": ['want', 'like', 'stop'],
+  'have': ['that', 'more'], 'that': ['yes', 'no'], 'stop': ['all done'],
+};
+const MAX_WORDS = 8;
 let outputWords = [];
+
+function say(text) {
+  if (!('speechSynthesis' in window)) return;
+  keepAudioAwake();
+  speechSynthesis.cancel();
+  const utt = new SpeechSynthesisUtterance(text);
+  utt.rate = 0.9;
+  if (preferredVoice) utt.voice = preferredVoice;
+  speechSynthesis.speak(utt);
+}
+
+function renderDemo() {
+  const out = document.getElementById('output-text');
+  if (!out) return;
+  const empty = outputWords.length === 0;
+  out.textContent = empty ? 'Tap symbols to build a sentence' : outputWords.join(' ');
+  out.classList.toggle('is-empty', empty);
+  document.getElementById('demo-speak-all').disabled = empty;
+  document.getElementById('demo-backspace').disabled = empty;
+
+  const strip = document.getElementById('demo-suggest');
+  const last = outputWords[outputWords.length - 1];
+  const next = (last && DEMO_NEXT[last]) || [];
+  strip.replaceChildren(...next.map(word => {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.textContent = word;
+    chip.addEventListener('click', () => demoSpeak(word));
+    return chip;
+  }));
+}
+
 function demoSpeak(word) {
   outputWords.push(word);
-  if (outputWords.length > 5) outputWords.shift();
-  const out = document.getElementById('output-text');
-  out.textContent = outputWords.join(' ');
-
-  if ('speechSynthesis' in window) {
-    keepAudioAwake();
-    speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(word);
-    utt.rate = 0.9;
-    if (preferredVoice) utt.voice = preferredVoice;
-    speechSynthesis.speak(utt);
-  }
+  if (outputWords.length > MAX_WORDS) outputWords.shift();
+  renderDemo();
+  say(word);
 }
-document.querySelectorAll('.tablet-cell').forEach(btn =>
-  btn.addEventListener('click', () => demoSpeak(btn.dataset.word)));
+
+if (document.getElementById('demo-speak-all')) {
+  document.querySelectorAll('.tablet-cell').forEach(btn =>
+    btn.addEventListener('click', () => demoSpeak(btn.dataset.word)));
+  document.getElementById('demo-speak-all').addEventListener('click', () => {
+    if (outputWords.length) say(outputWords.join(' '));
+  });
+  document.getElementById('demo-backspace').addEventListener('click', () => {
+    outputWords.pop();
+    renderDemo();
+  });
+  renderDemo();
+}
 
 // ── FAQ accordion ─────────────────────────────────────────────
 function toggleFaq(btn) {
