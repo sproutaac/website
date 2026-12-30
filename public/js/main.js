@@ -121,10 +121,13 @@ function renderDemo() {
   const empty = outputWords.length === 0;
   out.textContent = empty ? 'Tap symbols to build a sentence' : outputWords.join(' ');
   out.classList.toggle('is-empty', empty);
-  document.getElementById('demo-speak-all').disabled = empty;
-  document.getElementById('demo-backspace').disabled = empty;
+  const speakAll = document.getElementById('demo-speak-all');
+  const backspace = document.getElementById('demo-backspace');
+  if (speakAll) speakAll.disabled = empty;
+  if (backspace) backspace.disabled = empty;
 
   const strip = document.getElementById('demo-suggest');
+  if (!strip) return;
   const last = outputWords[outputWords.length - 1];
   const next = (last && DEMO_NEXT[last]) || [];
   strip.replaceChildren(...next.map(word => {
@@ -143,18 +146,17 @@ function demoSpeak(word) {
   say(word);
 }
 
-if (document.getElementById('demo-speak-all')) {
-  document.querySelectorAll('.tablet-cell').forEach(btn =>
-    btn.addEventListener('click', () => demoSpeak(btn.dataset.word)));
-  document.getElementById('demo-speak-all').addEventListener('click', () => {
-    if (outputWords.length) say(outputWords.join(' '));
-  });
-  document.getElementById('demo-backspace').addEventListener('click', () => {
-    outputWords.pop();
-    renderDemo();
-  });
+// Every part is optional, so a cached older page still works with this script
+document.querySelectorAll('.tablet-cell').forEach(btn =>
+  btn.addEventListener('click', () => demoSpeak(btn.dataset.word)));
+document.getElementById('demo-speak-all')?.addEventListener('click', () => {
+  if (outputWords.length) say(outputWords.join(' '));
+});
+document.getElementById('demo-backspace')?.addEventListener('click', () => {
+  outputWords.pop();
   renderDemo();
-}
+});
+if (document.getElementById('demo-suggest')) renderDemo();
 
 // ── FAQ accordion ─────────────────────────────────────────────
 function toggleFaq(btn) {
