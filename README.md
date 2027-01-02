@@ -114,19 +114,20 @@ npx wrangler d1 execute sproutaac-db --remote --command 'SELECT COUNT(*) FROM "W
 
 ## Environment secrets
 
-Set via `npx wrangler secret put <NAME>`:
+Set via `npx wrangler pages secret put <NAME> --project-name sproutaac-web`. A secret only reaches new deployments, so redeploy after changing one.
 
 | Secret | Purpose |
 |---|---|
-| `ADMIN_KEY` | Gates `/admin/*` routes and signs unsubscribe tokens |
-| `RESEND_API_KEY` | Sends confirmation + broadcast emails |
-| `NOTIFICATION_EMAIL` | Admin notification target on new signup (hello@sproutaac.org). Redeploy after changing it |
+| `ADMIN_KEY` | Password for `/admin/*` (HTTP Basic, any username) |
+| `UNSUB_SECRET` | Signs unsubscribe links (falls back to `ADMIN_KEY`). Changing it breaks every link already sent |
+| `RESEND_API_KEY` | Sends every email the site sends |
+| `NOTIFICATION_EMAIL` | Where new-signup alerts go, and the address the Email page's test box starts with |
 
 ## Email flow
 
 1. New signup → confirmation email to signee + admin notification to `NOTIFICATION_EMAIL`
-2. Unsubscribe tokens are HMAC-SHA256(email, ADMIN_KEY), URL-safe base64 — no DB storage needed
-3. Broadcast emails are sent to all `unsubscribed = 0` rows, each with a personalised unsubscribe link
+2. Unsubscribe tokens are HMAC-SHA256(email, UNSUB_SECRET), URL-safe base64, so nothing is stored. The link opens a confirm page first (mail scanners open every link); mail apps' one-click unsubscribe posts straight to it
+3. Emails from `/admin/broadcast` go to everyone subscribed or only beta testers, in batches of 10 with retries, each with its own unsubscribe link. Each send is logged, with the full email, in `BroadcastLog`
 
 ## Contributing
 
