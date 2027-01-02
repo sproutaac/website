@@ -44,9 +44,16 @@ functions/
     signup.js         # POST /api/signup — adds email to waitlist, sends confirmation
     count.js          # GET  /api/count  — active subscriber count (5min cache)
     unsubscribe.js    # GET  /api/unsubscribe — HMAC-verified one-click unsubscribe
-  admin/
-    signups.js        # GET  /admin/signups — HTML table of all signups (key-gated)
-    broadcast.js      # GET/POST /admin/broadcast — send email to all subscribers
+  admin/              # all behind HTTP Basic auth: any username, ADMIN_KEY as the password
+    index.js          # GET  /admin — overview: numbers, latest signups, links to every admin page
+    signups.js        # GET  /admin/signups — every signup, beta testers, unsubscribes
+    broadcast.js      # GET/POST /admin/broadcast — write, preview, test and send an email
+                      #   to everyone or beta testers only, in batches, with a retry for failures
+
+lib/
+  security.js         # escaping, email check, admin auth, unsubscribe tokens, rate limit
+  admin-layout.js     # shared admin page shell, nav and security headers
+  broadcast-email.js  # the branded waitlist email (escaped) and draft checks
 
 migrations/
   0001_init.sql       # WaitlistSignup table
@@ -61,6 +68,8 @@ wrangler.toml         # Pages config, D1 binding
 ```bash
 npx wrangler pages dev public --d1 DB=<local-db-id>
 ```
+
+Put local-only values in `.dev.vars` (gitignored): `ADMIN_KEY`, `UNSUB_SECRET`, `RESEND_API_KEY` and `NOTIFICATION_EMAIL`. To try the Email page without sending real email, set `RESEND_API_URL` to a local stand-in server; it defaults to `https://api.resend.com`.
 
 ## Deploy
 

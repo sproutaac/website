@@ -1,346 +1,429 @@
-import { makeUnsubToken, requireAdmin } from '../../lib/security.js';
+// /admin/broadcast: write one email to the waitlist, preview it, send a
+// test to any address, then send it to everyone or only beta testers.
+//
+// The browser sends in small batches (SEND_BATCH per request) so each
+// request stays well inside Cloudflare's per-request limits, shows progress,
+// and lists anyone who didn't get it, with a retry for just them. Each send
+// carries an idempotency key made from the email's content and the
+// recipient, so Resend never delivers the same email to one person twice
+// in 24 hours, even if a batch is retried after a dropped connection.
 
-const STYLE = `
-  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-  :root {
-    --forest: #0F5C2E; --green: #1A8C45; --fresh: #A8F0C0;
-    --cream: #FAF7F2; --line: #E8E3DB; --charcoal: #1A1A1A;
-  }
-  body { background: var(--cream); color: var(--charcoal); font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif; min-height: 100vh; }
-  nav { background: var(--forest); padding: 18px 48px; display: flex; align-items: center; gap: 10px; }
-  .logo { font-family: Georgia, serif; font-size: 18px; font-weight: 700; color: white; text-decoration: none; }
-  .badge { font-size: 9px; font-weight: 600; letter-spacing: 2px; color: var(--fresh); }
-  main { max-width: 680px; margin: 0 auto; padding: 60px 24px 80px; }
-  .eyebrow { font-size: 11px; font-weight: 600; letter-spacing: 2.5px; text-transform: uppercase; color: var(--green); margin-bottom: 12px; }
-  h1 { font-family: Georgia, serif; font-size: 32px; font-weight: 700; line-height: 1.15; margin-bottom: 8px; }
-  .subtitle { font-size: 14px; color: #888; margin-bottom: 40px; }
-  .subtitle strong { color: var(--green); }
-  .card { background: white; border-radius: 20px; border: 1.5px solid var(--line); padding: 36px; margin-bottom: 20px; }
-  label { display: block; font-size: 12px; font-weight: 600; letter-spacing: 1px; text-transform: uppercase; color: #888; margin-bottom: 8px; }
-  input, textarea { width: 100%; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 10px; font-size: 15px; font-family: inherit; color: var(--charcoal); background: var(--cream); transition: border-color 0.2s; outline: none; resize: vertical; }
-  input:focus, textarea:focus { border-color: var(--green); background: white; }
-  .field { margin-bottom: 24px; }
-  .field:last-child { margin-bottom: 0; }
-  .hint { font-size: 12px; color: #aaa; margin-top: 6px; }
-  .divider { height: 1.5px; background: var(--line); margin: 28px 0; }
-  .row { display: flex; gap: 12px; }
-  .row .field { flex: 1; }
-  .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
-  .btn { padding: 12px 24px; border-radius: 10px; font-size: 14px; font-weight: 600; cursor: pointer; border: none; transition: all 0.2s; font-family: inherit; }
-  .btn-primary { background: var(--forest); color: white; }
-  .btn-primary:hover { background: var(--green); }
-  .btn-secondary { background: white; color: var(--charcoal); border: 1.5px solid var(--line); }
-  .btn-secondary:hover { border-color: var(--green); color: var(--green); }
-  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-  .confirm-box { display: none; background: #FFF8F0; border: 1.5px solid #F0B429; border-radius: 12px; padding: 16px 20px; margin-top: 16px; }
-  .confirm-box p { font-size: 14px; color: #92400E; margin-bottom: 12px; }
-  .confirm-box input { background: white; }
-  .alert { padding: 14px 18px; border-radius: 10px; font-size: 14px; font-weight: 500; margin-top: 20px; display: none; }
-  .alert-success { background: #F0FDF4; color: #166534; border: 1.5px solid #86EFAC; }
-  .alert-error { background: #FFF1F2; color: #9F1239; border: 1.5px solid #FDA4AF; }
-`;
+import { escapeHtml, isValidEmail, makeUnsubToken, requireAdmin } from '../../lib/security.js';
+import { adminPage, isSameOriginJson, makeNonce } from '../../lib/admin-layout.js';
+import { SAMPLE_DRAFT, buildEmailHtml, buildEmailText, checkDraft, pickDraft } from '../../lib/broadcast-email.js';
 
-function buildEmailHtml({ subject, previewText, heading, body, ctaLabel, ctaUrl }) {
-  const paragraphs = body.split(/\n\n+/).map(p =>
-    `<p style="margin:0 0 20px;font-size:16px;line-height:1.75;color:#3D3D3A;font-family:'DM Sans',Helvetica,Arial,sans-serif;font-weight:300">${p.replace(/\n/g, '<br>')}</p>`
-  ).join('');
+const FROM = 'Sprout AAC <hello@sproutaac.org>';
+const SEND_BATCH = 10;          // recipients per request from the page
+const SEND_GAP_MS = 250;        // about 4 a second; Resend allows 10
+const AUDIENCES = {
+  all: `SELECT email FROM "WaitlistSignup" WHERE unsubscribed = 0 ORDER BY createdAt`,
+  beta: `SELECT email FROM "WaitlistSignup" WHERE unsubscribed = 0 AND betaTester = 1 ORDER BY createdAt`,
+};
 
-  const ctaBlock = ctaLabel && ctaUrl ? `
-    <table cellpadding="0" cellspacing="0" style="margin:32px 0">
-      <tr><td style="background:#0F5C2E;border-radius:10px;padding:15px 32px">
-        <a href="${ctaUrl}" style="color:white;text-decoration:none;font-size:15px;font-weight:600;font-family:'DM Sans',Helvetica,Arial,sans-serif;letter-spacing:0.2px">${ctaLabel}</a>
-      </td></tr>
-    </table>` : '';
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-  return `<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <link href="https://fonts.googleapis.com/css2?family=Lora:wght@400;600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
-  ${previewText ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all">${previewText}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>` : ''}
-</head>
-<body style="margin:0;padding:0;background:#FAF7F2;font-family:'DM Sans',Helvetica,Arial,sans-serif">
-  <table width="100%" cellpadding="0" cellspacing="0" style="background:#FAF7F2;padding:48px 0">
-    <tr><td align="center">
-      <table width="580" cellpadding="0" cellspacing="0" style="max-width:580px;width:100%">
-
-        <!-- Header -->
-        <tr><td style="background:#0F5C2E;border-radius:16px 16px 0 0;padding:28px 40px">
-          <span style="font-family:'Lora',Georgia,serif;font-size:22px;font-weight:700;color:#ffffff;letter-spacing:-0.3px">Sprout</span>
-          <span style="display:inline-block;font-size:9px;font-weight:700;letter-spacing:2.5px;color:#A8F0C0;vertical-align:middle;margin-left:8px;margin-bottom:1px">AAC</span>
-        </td></tr>
-
-        <!-- Body -->
-        <tr><td style="background:#ffffff;padding:44px 40px 36px;border-left:1px solid #E8E3DB;border-right:1px solid #E8E3DB">
-          <h1 style="margin:0 0 28px;font-family:'Lora',Georgia,serif;font-size:30px;font-weight:700;color:#1A1A1A;line-height:1.2;letter-spacing:-0.3px">${heading}</h1>
-          ${paragraphs}
-          ${ctaBlock}
-        </td></tr>
-
-        <!-- Footer -->
-        <tr><td style="background:#FAF7F2;border-radius:0 0 16px 16px;padding:24px 40px;border:1px solid #E8E3DB;border-top:none">
-          <p style="margin:0;font-size:12px;color:#b0aa9f;text-align:center;line-height:1.7;font-family:'DM Sans',Helvetica,Arial,sans-serif">
-            You're receiving this because you joined the Sprout AAC waitlist at
-            <a href="https://sproutaac.org" style="color:#1A8C45;text-decoration:none">sproutaac.org</a>.<br>
-            <a href="{{UNSUB_LINK}}" style="color:#1A8C45;text-decoration:none">Unsubscribe</a> · <a href="mailto:hello@sproutaac.org" style="color:#1A8C45;text-decoration:none">hello@sproutaac.org</a>
-          </p>
-        </td></tr>
-
-      </table>
-    </td></tr>
-  </table>
-</body>
-</html>`;
+async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function onRequestGet(context) {
-  const { request, env } = context;
+async function unsubLinkFor(email, env) {
+  const token = await makeUnsubToken(email, env);
+  return `https://sproutaac.org/api/unsubscribe?email=${encodeURIComponent(email)}&token=${token}`;
+}
+
+// Sends one email through Resend, waiting and retrying when it says to slow
+// down. Returns null on success or a short reason on failure.
+async function sendOne(env, { to, subject, draft, idempotencyKey, listHeaders }) {
+  const unsub = await unsubLinkFor(to, env);
+  const body = {
+    from: FROM,
+    to,
+    subject,
+    html: buildEmailHtml(draft, unsub),
+    text: buildEmailText(draft, unsub),
+  };
+  if (listHeaders) {
+    body.headers = { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+  }
+  const headers = { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' };
+  if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
+
+  const api = (env.RESEND_API_URL || 'https://api.resend.com').replace(/\/$/, '');
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let res;
+    try {
+      res = await fetch(`${api}/emails`, { method: 'POST', headers, body: JSON.stringify(body) });
+    } catch {
+      if (attempt < 2) { await sleep(1000); continue; }
+      return 'Couldn\u2019t reach Resend';
+    }
+    if (res.ok) return null;
+    let message = '';
+    try { message = (await res.json()).message || ''; } catch { /* not JSON */ }
+    // Too fast, or the same send still in progress: wait and try again
+    if ((res.status === 429 || /concurrent/i.test(message)) && attempt < 2) {
+      const wait = Number(res.headers.get('retry-after'));
+      await sleep(Math.min(Math.max(Number.isFinite(wait) ? wait : 1, 1), 5) * 1000);
+      continue;
+    }
+    if (res.status >= 500 && attempt < 2) { await sleep(1000); continue; }
+    return (message || `Resend error ${res.status}`).slice(0, 200);
+  }
+  return 'Resend kept asking to slow down';
+}
+
+async function audienceEmails(env, audience) {
+  const sql = AUDIENCES[audience];
+  if (!sql) return null;
+  const { results } = await env.DB.prepare(sql).all();
+  return results.map(r => r.email.toLowerCase());
+}
+
+export async function onRequestGet({ request, env }) {
   const denied = await requireAdmin(request, env);
   if (denied) return denied;
 
-  const total = (await env.DB.prepare(`SELECT COUNT(*) as count FROM "WaitlistSignup" WHERE unsubscribed = 0`).first()).count;
+  const counts = await env.DB.prepare(
+    `SELECT SUM(unsubscribed = 0) AS everyone, SUM(unsubscribed = 0 AND betaTester = 1) AS beta FROM "WaitlistSignup"`
+  ).first();
+  const everyone = counts?.everyone ?? 0;
+  const beta = counts?.beta ?? 0;
+  const me = env.NOTIFICATION_EMAIL || '';
+  const people = n => `${n} ${n === 1 ? 'person' : 'people'}`;
 
-  const html = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Broadcast · Sprout AAC</title>
-  <link rel="icon" href="/favicon.ico" sizes="any">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Lora:wght@400;600;700&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet">
-  <style>${STYLE}
-    body { font-family: 'DM Sans', sans-serif; }
-    h1 { font-family: 'Lora', serif; }
-    label { font-family: 'DM Sans', sans-serif; }
-  </style>
-</head>
-<body>
-  <nav>
-    <a href="/" class="logo">Sprout</a>
-    <span class="badge">AAC</span>
-  </nav>
-  <main>
+  const content = `
     <p class="eyebrow">Admin</p>
-    <h1>Send Broadcast</h1>
-    <p class="subtitle">Sending to <strong>${total} subscriber${total === 1 ? '' : 's'}</strong> from <strong>hello@sproutaac.org</strong></p>
+    <h1>Email the waitlist</h1>
+    <p class="subtitle">Sent from <strong>Sprout AAC &lt;hello@sproutaac.org&gt;</strong> in the Sprout design, each with its own unsubscribe link.</p>
 
-    <form id="broadcast-form">
-      <div class="card">
-        <p style="font-size:12px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#888;margin-bottom:20px">Email content</p>
-
+    <form id="draft" class="card" novalidate>
+      <h2>1. Write it</h2>
+      <p class="section-note">The preview below updates as you type.</p>
+      <div class="field">
+        <label for="subject">Subject line</label>
+        <input type="text" id="subject" maxlength="200" placeholder="Sprout AAC v0.3 is here">
+      </div>
+      <div class="field">
+        <label for="previewText">Preview text <span class="label-note">(shown in the inbox before opening)</span></label>
+        <input type="text" id="previewText" maxlength="150" placeholder="Share boards with your child's therapist">
+        <p class="hint">Keep it under 90 characters.</p>
+      </div>
+      <div class="field">
+        <label for="heading">Heading</label>
+        <input type="text" id="heading" maxlength="120" placeholder="Boards you can share">
+      </div>
+      <div class="field">
+        <label for="body">Message</label>
+        <textarea id="body" rows="9" placeholder="Write your message here. Leave a blank line between paragraphs."></textarea>
+        <p class="hint">A blank line starts a new paragraph.</p>
+      </div>
+      <p class="label">Button <span class="label-note">(optional)</span></p>
+      <div class="row">
         <div class="field">
-          <label for="subject">Subject line</label>
-          <input type="text" id="subject" name="subject" placeholder="Sprout AAC is almost here 🌱" required>
+          <label for="ctaLabel" class="label-note" style="text-transform:none;letter-spacing:0">Label</label>
+          <input type="text" id="ctaLabel" maxlength="60" placeholder="Download for Mac">
         </div>
-
         <div class="field">
-          <label for="previewText">Preview text <span style="font-weight:400;text-transform:none;letter-spacing:0">(shown in inbox before opening)</span></label>
-          <input type="text" id="previewText" name="previewText" placeholder="Here's what we've been building for your family…">
-          <p class="hint">Keep under 90 characters for best results.</p>
-        </div>
-
-        <div class="divider"></div>
-
-        <div class="field">
-          <label for="heading">Heading</label>
-          <input type="text" id="heading" name="heading" placeholder="We're almost ready." required>
-        </div>
-
-        <div class="field">
-          <label for="body">Message body</label>
-          <textarea id="body" name="body" rows="10" placeholder="Write your message here…
-
-Separate paragraphs with a blank line.
-
-You can write as much as you need." required></textarea>
-          <p class="hint">Blank lines become paragraph breaks.</p>
-        </div>
-
-        <div class="divider"></div>
-
-        <p style="font-size:12px;font-weight:600;letter-spacing:1px;text-transform:uppercase;color:#888;margin-bottom:20px">Call to action <span style="font-weight:400;text-transform:none;letter-spacing:0">(optional)</span></p>
-
-        <div class="row">
-          <div class="field">
-            <label for="ctaLabel">Button label</label>
-            <input type="text" id="ctaLabel" name="ctaLabel" placeholder="Download on App Store">
-          </div>
-          <div class="field">
-            <label for="ctaUrl">Button URL</label>
-            <input type="url" id="ctaUrl" name="ctaUrl" placeholder="https://apps.apple.com/…">
-          </div>
+          <label for="ctaUrl" class="label-note" style="text-transform:none;letter-spacing:0">Link</label>
+          <input type="url" id="ctaUrl" placeholder="https://sproutaac.org">
         </div>
       </div>
-
-      <div class="actions">
-        <button type="button" class="btn btn-secondary" onclick="sendTest()">Send test to me</button>
-        <button type="button" class="btn btn-primary" onclick="showConfirm()">Send to all ${total} subscribers →</button>
-      </div>
-
-      <div class="confirm-box" id="confirm-box">
-        <p>⚠️ This will send to all <strong>${total} subscribers</strong>. Type <strong>SEND</strong> to confirm.</p>
-        <input type="text" id="confirm-input" placeholder="Type SEND to confirm" autocomplete="off" style="margin-bottom:12px">
-        <div style="display:flex;gap:10px">
-          <button type="button" class="btn btn-primary" id="confirm-btn" onclick="sendAll()" disabled>Send now</button>
-          <button type="button" class="btn btn-secondary" onclick="hideConfirm()">Cancel</button>
-        </div>
-      </div>
-
-      <div class="alert alert-success" id="alert-success"></div>
-      <div class="alert alert-error" id="alert-error"></div>
+      <p class="hint" id="draft-saved" aria-live="polite"></p>
     </form>
-  </main>
 
-  <script>
-    function getPayload() {
-      return {
-        subject: document.getElementById('subject').value,
-        previewText: document.getElementById('previewText').value,
-        heading: document.getElementById('heading').value,
-        body: document.getElementById('body').value,
-        ctaLabel: document.getElementById('ctaLabel').value,
-        ctaUrl: document.getElementById('ctaUrl').value,
-      };
+    <section class="card" aria-labelledby="preview-h">
+      <h2 id="preview-h">2. Preview</h2>
+      <p class="section-note">Exactly what people will get. Until you write something, it shows the sample test email.</p>
+      <iframe id="preview" title="Email preview" sandbox="" style="width:100%;height:620px;border:1.5px solid var(--line);border-radius:12px;background:#FAF7F2"></iframe>
+    </section>
+
+    <section class="card" aria-labelledby="test-h">
+      <h2 id="test-h">3. Send a test</h2>
+      <p class="section-note">Send this email to any address to check it arrives and looks right. Tests have "[TEST]" in the subject. If you haven't written anything yet, it sends a short sample.</p>
+      <div class="row" style="align-items:flex-end">
+        <div class="field" style="margin-bottom:0">
+          <label for="test-to">Send a test to</label>
+          <input type="email" id="test-to" value="${escapeHtml(me)}" placeholder="you@example.com" autocomplete="email">
+        </div>
+        <div><button type="button" class="btn btn-secondary" id="test-btn">Send test</button></div>
+      </div>
+      <div class="notice" id="test-result" role="status" hidden></div>
+    </section>
+
+    <section class="card" aria-labelledby="send-h">
+      <h2 id="send-h">4. Send to the waitlist</h2>
+      <p class="section-note">Only people who haven't unsubscribed get it.</p>
+      <fieldset style="border:0;margin-bottom:20px">
+        <legend class="label">Who gets it</legend>
+        <label class="choice"><input type="radio" name="audience" value="all" checked> Everyone on the waitlist <span class="count">(${people(everyone)})</span></label>
+        <label class="choice"><input type="radio" name="audience" value="beta"${beta ? '' : ' disabled'}> Beta testers only <span class="count">(${people(beta)})</span></label>
+      </fieldset>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" id="send-btn">Send to <span id="send-count">${people(everyone)}</span></button>
+      </div>
+      <div class="notice notice-warn" id="confirm" hidden>
+        <p style="margin-bottom:12px">This sends "<span id="confirm-subject"></span>" to <strong id="confirm-count"></strong>. It can't be undone. Type <strong>SEND</strong> to confirm.</p>
+        <input type="text" id="confirm-input" placeholder="Type SEND" autocomplete="off" style="margin-bottom:12px;background:white">
+        <div class="actions">
+          <button type="button" class="btn btn-primary" id="confirm-btn" disabled>Send now</button>
+          <button type="button" class="btn btn-secondary" id="cancel-btn">Cancel</button>
+        </div>
+      </div>
+      <div id="progress" hidden style="margin-top:20px">
+        <div style="height:8px;background:var(--line);border-radius:4px;overflow:hidden"><div id="bar" style="height:100%;width:0;background:var(--green);transition:width 0.3s"></div></div>
+        <p class="hint" id="progress-text" aria-live="polite" style="margin-top:8px"></p>
+      </div>
+      <div class="notice" id="send-result" role="status" hidden></div>
+    </section>
+
+    <style>
+      .choice { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--charcoal); margin: 0 0 10px; cursor: pointer; }
+      .choice input { width: 18px; height: 18px; accent-color: var(--forest); }
+      .choice input:disabled + * , .choice:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
+      .count { color: var(--muted); font-weight: 400; }
+      .failed-list { margin: 10px 0 12px 18px; font-weight: 400; }
+    </style>`;
+
+  const script = `
+  (() => {
+    const counts = { all: ${everyone}, beta: ${beta} };
+    const people = n => n + (n === 1 ? ' person' : ' people');
+    const $ = id => document.getElementById(id);
+    const fields = ['subject', 'previewText', 'heading', 'body', 'ctaLabel', 'ctaUrl'];
+    const STORE = 'sprout-admin-draft';
+
+    // Keep the draft if the tab is closed or reloaded
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || '{}');
+      fields.forEach(f => { if (saved[f]) $(f).value = saved[f]; });
+      if (fields.some(f => saved[f])) $('draft-saved').textContent = 'Your last draft was restored.';
+    } catch {}
+    const draft = () => Object.fromEntries(fields.map(f => [f, $(f).value]));
+
+    async function post(body) {
+      const res = await fetch('/admin/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      let data = {};
+      try { data = await res.json(); } catch {}
+      if (!res.ok) throw new Error(data.error || 'Something went wrong (' + res.status + ').');
+      return data;
     }
-
-    function showAlert(type, msg) {
-      const el = document.getElementById('alert-' + type);
-      el.textContent = msg;
-      el.style.display = 'block';
-      setTimeout(() => el.style.display = 'none', 6000);
+    function show(el, kind, html) {
+      el.className = 'notice notice-' + kind;
+      el.innerHTML = html;
+      el.hidden = false;
     }
+    const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-    async function sendTest() {
-      const payload = getPayload();
-      if (!payload.subject || !payload.heading || !payload.body) {
-        return showAlert('error', 'Fill in subject, heading, and body first.');
-      }
-      const btn = event.target;
+    // Preview
+    let previewTimer, lastPreview = '';
+    async function refreshPreview() {
+      const d = draft();
+      const key = JSON.stringify(d);
+      if (key === lastPreview) return;
+      lastPreview = key;
+      try {
+        const { html } = await post({ action: 'preview', ...d });
+        $('preview').srcdoc = html;
+      } catch {}
+    }
+    $('draft').addEventListener('input', () => {
+      try { localStorage.setItem(STORE, JSON.stringify(draft())); } catch {}
+      $('draft-saved').textContent = 'Draft saved on this computer.';
+      clearTimeout(previewTimer);
+      previewTimer = setTimeout(refreshPreview, 400);
+    });
+    refreshPreview();
+
+    // Test
+    $('test-btn').addEventListener('click', async () => {
+      const btn = $('test-btn');
+      const to = $('test-to').value.trim();
       btn.disabled = true; btn.textContent = 'Sending…';
       try {
-        const res = await fetch('/admin/broadcast', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...payload, test: true }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed');
-        showAlert('success', '✓ Test email sent — check your inbox.');
+        const data = await post({ action: 'test', to, ...draft() });
+        show($('test-result'), 'ok', 'Test sent to ' + esc(data.to) + (data.sample ? ' (the sample, since nothing is written yet)' : '') + '. It can take a minute to arrive; check spam too.');
       } catch (e) {
-        showAlert('error', e.message);
+        show($('test-result'), 'error', esc(e.message));
       } finally {
-        btn.disabled = false; btn.textContent = 'Send test to me';
+        btn.disabled = false; btn.textContent = 'Send test';
       }
-    }
-
-    function showConfirm() {
-      const payload = getPayload();
-      if (!payload.subject || !payload.heading || !payload.body) {
-        return showAlert('error', 'Fill in subject, heading, and body first.');
-      }
-      document.getElementById('confirm-box').style.display = 'block';
-      document.getElementById('confirm-input').focus();
-    }
-
-    function hideConfirm() {
-      document.getElementById('confirm-box').style.display = 'none';
-      document.getElementById('confirm-input').value = '';
-      document.getElementById('confirm-btn').disabled = true;
-    }
-
-    document.getElementById('confirm-input').addEventListener('input', function() {
-      document.getElementById('confirm-btn').disabled = this.value !== 'SEND';
     });
 
-    async function sendAll() {
-      const payload = getPayload();
-      const btn = document.getElementById('confirm-btn');
-      btn.disabled = true; btn.textContent = 'Sending…';
-      try {
-        const res = await fetch('/admin/broadcast', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...payload, test: false }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error || 'Failed');
-        hideConfirm();
-        showAlert('success', '✓ Sent to ' + data.sent + ' subscribers.');
-      } catch (e) {
-        showAlert('error', e.message);
-        btn.disabled = false; btn.textContent = 'Send now';
-      }
+    // Send
+    const audience = () => document.querySelector('input[name=audience]:checked').value;
+    document.querySelectorAll('input[name=audience]').forEach(r => r.addEventListener('change', () => {
+      $('send-count').textContent = people(counts[audience()]);
+      hideConfirm();
+    }));
+    function hideConfirm() {
+      $('confirm').hidden = true;
+      $('confirm-input').value = '';
+      $('confirm-btn').disabled = true;
     }
-  </script>
-</body>
-</html>`;
+    $('send-btn').addEventListener('click', async () => {
+      $('send-result').hidden = true;
+      try {
+        await post({ action: 'check', ...draft() });
+      } catch (e) {
+        return show($('send-result'), 'error', esc(e.message));
+      }
+      $('confirm-subject').textContent = $('subject').value.trim();
+      $('confirm-count').textContent = people(counts[audience()]);
+      $('confirm').hidden = false;
+      $('confirm-input').focus();
+    });
+    $('cancel-btn').addEventListener('click', hideConfirm);
+    $('confirm-input').addEventListener('input', e => { $('confirm-btn').disabled = e.target.value.trim() !== 'SEND'; });
 
-  return new Response(html, { headers: { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' } });
+    let sending = false;
+    window.addEventListener('beforeunload', e => { if (sending) { e.preventDefault(); e.returnValue = ''; } });
+
+    function lock(on) {
+      sending = on;
+      document.querySelectorAll('#draft input, #draft textarea, input[name=audience], #send-btn, #test-btn').forEach(el => { el.disabled = on || (el.name === 'audience' && counts[el.value] === 0); });
+    }
+
+    async function sendTo(emails, d, aud) {
+      const sent = [], failed = [], skipped = [];
+      const total = emails.length;
+      $('progress').hidden = false;
+      const tick = () => {
+        const done = sent.length + failed.length + skipped.length;
+        $('bar').style.width = (total ? Math.round(done / total * 100) : 100) + '%';
+        $('progress-text').textContent = 'Sent ' + sent.length + ' of ' + total + (failed.length ? ', ' + failed.length + ' failed' : '') + '. Keep this tab open.';
+      };
+      tick();
+      for (let i = 0; i < emails.length; i += ${SEND_BATCH}) {
+        const batch = emails.slice(i, i + ${SEND_BATCH});
+        try {
+          const r = await post({ action: 'send', audience: aud, emails: batch, ...d });
+          sent.push(...r.sent);
+          failed.push(...r.failed);
+          skipped.push(...r.skipped);
+        } catch (e) {
+          batch.forEach(email => failed.push({ email, error: e.message + ' (retrying is safe; nobody gets it twice)' }));
+        }
+        tick();
+      }
+      $('progress-text').textContent = 'Done: sent ' + sent.length + ' of ' + total + (failed.length ? ', ' + failed.length + ' failed' : '') + '.';
+      return { sent, failed, skipped };
+    }
+
+    function showResult(res, d, aud) {
+      const total = res.sent.length + res.failed.length;
+      const skippedNote = res.skipped.length ? ' Skipped ' + people(res.skipped.length) + ' who unsubscribed while it was sending.' : '';
+      if (!res.failed.length) {
+        show($('send-result'), 'ok', 'Sent to ' + (res.skipped.length ? '' : 'all ') + people(res.sent.length) + '.' + skippedNote);
+        return;
+      }
+      show($('send-result'), 'error',
+        'Sent to ' + res.sent.length + ' of ' + total + '.' + skippedNote + ' These didn\\u2019t get it:' +
+        '<ul class="failed-list">' + res.failed.map(f => '<li>' + esc(f.email) + ': ' + esc(f.error) + '</li>').join('') + '</ul>' +
+        '<button type="button" class="btn btn-primary" id="retry-btn">' + (res.failed.length === 1 ? 'Try this one again' : 'Try these ' + res.failed.length + ' again') + '</button>');
+      $('retry-btn').addEventListener('click', async () => {
+        lock(true);
+        $('send-result').hidden = true;
+        const again = await sendTo(res.failed.map(f => f.email), d, aud);
+        lock(false);
+        showResult({ sent: [...res.sent, ...again.sent], failed: again.failed, skipped: [...res.skipped, ...again.skipped] }, d, aud);
+      });
+    }
+
+    $('confirm-btn').addEventListener('click', async () => {
+      const d = draft(), aud = audience();
+      hideConfirm();
+      lock(true);
+      try {
+        const { emails } = await post({ action: 'recipients', audience: aud });
+        const res = await sendTo(emails, d, aud);
+        showResult(res, d, aud);
+        if (!res.failed.length) { try { localStorage.removeItem(STORE); } catch {} }
+      } catch (e) {
+        show($('send-result'), 'error', esc(e.message) + ' Nothing was sent.');
+      } finally {
+        lock(false);
+      }
+    });
+  })();`;
+
+  const nonce = makeNonce();
+  return adminPage({ title: 'Email', path: '/admin/broadcast', content, script, nonce });
 }
 
-export async function onRequestPost(context) {
-  const { request, env } = context;
+export async function onRequestPost({ request, env }) {
   const denied = await requireAdmin(request, env);
   if (denied) return denied;
-
-  // Browsers send Basic auth automatically, so only accept JSON posted from
-  // this site's own admin page (a cross-site form can't set either).
-  const origin = request.headers.get('Origin');
-  const type = request.headers.get('Content-Type') || '';
-  if (origin !== new URL(request.url).origin || !type.startsWith('application/json')) {
-    return Response.json({ error: 'Forbidden' }, { status: 403 });
-  }
+  if (!isSameOriginJson(request)) return Response.json({ error: 'Forbidden' }, { status: 403 });
 
   let payload;
   try { payload = await request.json(); } catch {
     return Response.json({ error: 'Invalid request' }, { status: 400 });
   }
+  const draft = pickDraft(payload);
+  const isEmpty = !draft.subject && !draft.heading && !draft.body;
 
-  const { subject, previewText, heading, body, ctaLabel, ctaUrl, test } = payload;
-  if (!subject || !heading || !body) {
-    return Response.json({ error: 'Missing required fields' }, { status: 400 });
-  }
-
-  const html = buildEmailHtml({ subject, previewText, heading, body, ctaLabel, ctaUrl });
-  const text = `${heading}\n\n${body}${ctaLabel && ctaUrl ? `\n\n${ctaLabel}: ${ctaUrl}` : ''}\n\n---\nYou received this because you signed up at sproutaac.org.\nUnsubscribe: {{UNSUB_LINK}}`;
-
-  if (test) {
-    const testEmail = env.NOTIFICATION_EMAIL;
-    const token = await makeUnsubToken(testEmail, env);
-    const unsubLink = `https://sproutaac.org/api/unsubscribe?email=${encodeURIComponent(testEmail)}&token=${token}`;
-    const testHtml = html.replace('{{UNSUB_LINK}}', unsubLink);
-    const testText = text.replace('{{UNSUB_LINK}}', unsubLink);
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'Sprout AAC <hello@sproutaac.org>', to: testEmail, subject: `[TEST] ${subject}`, html: testHtml, text: testText }),
-    });
-    if (!res.ok) {
-      const err = await res.json();
-      return Response.json({ error: err.message || 'Resend error' }, { status: 500 });
+  switch (payload.action) {
+    case 'preview': {
+      const shown = isEmpty ? SAMPLE_DRAFT : {
+        ...draft,
+        heading: draft.heading || 'Your heading',
+        body: draft.body || 'Your message',
+        subject: draft.subject || 'Your subject',
+      };
+      return Response.json({ html: buildEmailHtml(shown, 'https://sproutaac.org/api/unsubscribe') });
     }
-    return Response.json({ ok: true });
-  }
 
-  const { results } = await env.DB.prepare(
-    `SELECT email FROM "WaitlistSignup" WHERE unsubscribed = 0`
-  ).all();
-  let sent = 0;
-  for (const row of results) {
-    const token = await makeUnsubToken(row.email, env);
-    const unsubLink = `https://sproutaac.org/api/unsubscribe?email=${encodeURIComponent(row.email)}&token=${token}`;
-    const personalizedHtml = html.replace('{{UNSUB_LINK}}', unsubLink);
-    const personalizedText = text.replace('{{UNSUB_LINK}}', unsubLink);
-    const res = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: { 'Authorization': `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: 'Sprout AAC <hello@sproutaac.org>', to: row.email, subject, html: personalizedHtml, text: personalizedText, headers: { 'List-Unsubscribe': `<${unsubLink}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' } }),
-    });
-    if (res.ok) sent++;
-  }
+    case 'check': {
+      const error = checkDraft(draft);
+      return error ? Response.json({ error }, { status: 400 }) : Response.json({ ok: true });
+    }
 
-  return Response.json({ ok: true, sent });
+    case 'test': {
+      const to = String(payload.to || '').trim().toLowerCase();
+      if (!isValidEmail(to)) return Response.json({ error: 'Enter a valid email address to send the test to.' }, { status: 400 });
+      const d = isEmpty ? SAMPLE_DRAFT : draft;
+      const error = checkDraft(d);
+      if (error) return Response.json({ error }, { status: 400 });
+      const failure = await sendOne(env, { to, subject: `[TEST] ${d.subject}`, draft: d, listHeaders: false });
+      if (failure) return Response.json({ error: `The test didn\u2019t send: ${failure}` }, { status: 502 });
+      return Response.json({ ok: true, to, sample: isEmpty });
+    }
+
+    case 'recipients': {
+      const emails = await audienceEmails(env, payload.audience);
+      if (!emails) return Response.json({ error: 'Unknown audience' }, { status: 400 });
+      return Response.json({ emails });
+    }
+
+    case 'send': {
+      const error = checkDraft(draft);
+      if (error) return Response.json({ error }, { status: 400 });
+      const allowed = await audienceEmails(env, payload.audience);
+      if (!allowed) return Response.json({ error: 'Unknown audience' }, { status: 400 });
+      const requested = Array.isArray(payload.emails) ? payload.emails : [];
+      if (requested.length > SEND_BATCH) return Response.json({ error: 'Too many at once' }, { status: 400 });
+
+      // Only people still subscribed (and in this audience) are sent to
+      const allowedSet = new Set(allowed);
+      const contentKey = (await sha256Hex(JSON.stringify(draft))).slice(0, 32);
+      const sent = [], failed = [], skipped = [];
+      for (const raw of requested) {
+        const email = String(raw).toLowerCase();
+        if (!allowedSet.has(email)) { skipped.push(email); continue; }
+        if (sent.length || failed.length) await sleep(SEND_GAP_MS);
+        const idempotencyKey = `broadcast/${contentKey}/${(await sha256Hex(email)).slice(0, 32)}`;
+        const failure = await sendOne(env, { to: email, subject: draft.subject, draft, idempotencyKey, listHeaders: true });
+        if (failure) failed.push({ email, error: failure }); else sent.push(email);
+      }
+      return Response.json({ sent, failed, skipped });
+    }
+
+    default:
+      return Response.json({ error: 'Unknown action' }, { status: 400 });
+  }
 }

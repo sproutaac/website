@@ -20,7 +20,7 @@ function page(title, headline, body, isError, actions = '<a href="/" class="btn"
     .badge { font-size: 9px; font-weight: 600; letter-spacing: 2px; color: var(--fresh); }
     main { flex: 1; display: flex; align-items: center; justify-content: center; padding: 60px 24px; }
     .card { background: white; border-radius: 20px; border: 1.5px solid var(--line); padding: 52px 48px; max-width: 480px; width: 100%; text-align: center; }
-    .icon { font-size: 48px; margin-bottom: 20px; }
+    .icon { display: block; margin: 0 auto 20px; }
     h1 { font-family: 'Lora', Georgia, serif; font-size: 28px; font-weight: 700; color: var(--charcoal); margin-bottom: 12px; line-height: 1.2; }
     p { font-size: 16px; color: var(--muted); line-height: 1.7; margin-bottom: 20px; }
     a.btn { display: inline-block; background: var(--forest); color: white; border-radius: 10px; padding: 12px 28px; font-size: 14px; font-weight: 600; text-decoration: none; margin-top: 8px; }
@@ -37,7 +37,7 @@ function page(title, headline, body, isError, actions = '<a href="/" class="btn"
   </nav>
   <main>
     <div class="card">
-      <div class="icon">${isError ? '⚠️' : '👋'}</div>
+      <img class="icon" src="/sprout-mark.svg" alt="" width="46" height="60">
       <h1>${headline}</h1>
       <p>${body}</p>
       ${actions}
@@ -47,7 +47,17 @@ function page(title, headline, body, isError, actions = '<a href="/" class="btn"
 </html>`;
 }
 
-const HTML = { 'Content-Type': 'text/html;charset=UTF-8', 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex' };
+// Functions responses don't get public/_headers, so the frame and sniffing
+// protections are set here (the Unsubscribe button mustn't be framed).
+const HTML = {
+  'Content-Type': 'text/html;charset=UTF-8',
+  'Cache-Control': 'no-store',
+  'X-Robots-Tag': 'noindex',
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'self'; script-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
 
 const missing = () => new Response(
   page('Invalid link', 'Invalid unsubscribe link', 'This unsubscribe link is missing required information. Please contact <a href="mailto:hello@sproutaac.org">hello@sproutaac.org</a> if you need help.', true),
@@ -55,7 +65,7 @@ const missing = () => new Response(
 );
 
 const invalid = () => new Response(
-  page('Invalid link', 'This link has expired', 'This unsubscribe link is invalid or has already been used. Please contact <a href="mailto:hello@sproutaac.org">hello@sproutaac.org</a> to be removed manually.', true),
+  page('Invalid link', 'This link doesn\'t work', 'This unsubscribe link is incomplete or was changed. Please contact <a href="mailto:hello@sproutaac.org">hello@sproutaac.org</a> to be removed manually.', true),
   { status: 400, headers: HTML }
 );
 
