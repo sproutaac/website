@@ -11,6 +11,8 @@
 import { escapeHtml, isValidEmail, makeUnsubToken, requireAdmin } from '../../lib/security.js';
 import { adminPage, isSameOriginJson, makeNonce } from '../../lib/admin-layout.js';
 import { SAMPLE_DRAFT, buildEmailHtml, buildEmailText, checkDraft, pickDraft } from '../../lib/broadcast-email.js';
+import { addSent, createLog, recentLogs, setFailed } from '../../lib/broadcast-log.js';
+import { formatDate } from '../../lib/admin-layout.js';
 
 const FROM = 'Sprout AAC <hello@sproutaac.org>';
 const SEND_BATCH = 10;          // recipients per request from the page
@@ -90,6 +92,17 @@ export async function onRequestGet({ request, env }) {
   const everyone = counts?.everyone ?? 0;
   const beta = counts?.beta ?? 0;
   const me = env.NOTIFICATION_EMAIL || '';
+  const logs = await recentLogs(env);
+  const groupName = { all: 'Everyone', beta: 'Beta testers' };
+  const history = logs === null
+    ? '<p class="section-note">History turns on once the <code>0005_broadcast_log</code> migration has been run on the live database.</p>'
+    : logs.length
+      ? `<ul class="history">${logs.map(l => `
+          <li>
+            <span class="h-subject">${escapeHtml(l.subject)}</span>
+            <span class="h-meta">${formatDate(l.createdAt)} &middot; ${groupName[l.audience] || escapeHtml(l.audience)} &middot; ${l.sent} of ${l.total} sent${l.failed ? ` &middot; <span class="h-failed">${l.failed} didn\u2019t get it</span>` : ''}</span>
+          </li>`).join('')}</ul>`
+      : '<p class="section-note">Nothing sent yet. Tests aren\u2019t listed here.</p>';
   const people = n => `${n} ${n === 1 ? 'person' : 'people'}`;
 
   const content = `
@@ -177,7 +190,19 @@ export async function onRequestGet({ request, env }) {
       <div class="notice" id="send-result" role="status" hidden></div>
     </section>
 
+    <section class="card" aria-labelledby="history-h">
+      <h2 id="history-h">Sent emails</h2>
+      <p class="section-note">Every waitlist email sent from this page, newest first.</p>
+      ${history}
+    </section>
+
     <style>
+      .history { list-style: none; }
+      .history li { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .history li:last-child { border-bottom: none; }
+      .h-subject { font-weight: 600; color: var(--charcoal); }
+      .h-meta { font-size: 14px; color: var(--muted); }
+      .h-failed { color: #9B2C1F; }
       .choice { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--charcoal); margin: 0 0 10px; cursor: pointer; }
       .choice input { width: 18px; height: 18px; accent-color: var(--forest); }
       .choice input:disabled + * , .choice:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
@@ -288,6 +313,7 @@ export async function onRequestGet({ request, env }) {
       document.querySelectorAll('#draft input, #draft textarea, input[name=audience], #send-btn, #test-btn').forEach(el => { el.disabled = on || (el.name === 'audience' && counts[el.value] === 0); });
     }
 
+    let logId = null;
     async function sendTo(emails, d, aud) {
       const sent = [], failed = [], skipped = [];
       const total = emails.length;
@@ -301,7 +327,7 @@ export async function onRequestGet({ request, env }) {
       for (let i = 0; i < emails.length; i += ${SEND_BATCH}) {
         const batch = emails.slice(i, i + ${SEND_BATCH});
         try {
-          const r = await post({ action: 'send', audience: aud, emails: batch, ...d });
+          const r = await post({ action: 'send', audience: aud, emails: batch, logId, ...d });
           sent.push(...r.sent);
           failed.push(...r.failed);
           skipped.push(...r.skipped);
@@ -310,6 +336,7 @@ export async function onRequestGet({ request, env }) {
         }
         tick();
       }
+      try { await post({ action: 'finish', logId, failed: failed.length }); } catch {}
       $('progress-text').textContent = 'Done: sent ' + sent.length + ' of ' + total + (failed.length ? ', ' + failed.length + ' failed' : '') + '.';
       return { sent, failed, skipped };
     }
@@ -339,7 +366,9 @@ export async function onRequestGet({ request, env }) {
       hideConfirm();
       lock(true);
       try {
-        const { emails } = await post({ action: 'recipients', audience: aud });
+        const r = await post({ action: 'recipients', audience: aud, ...d });
+        const emails = r.emails;
+        logId = r.logId;
         const res = await sendTo(emails, d, aud);
         showResult(res, d, aud);
         if (!res.failed.length) { try { localStorage.removeItem(STORE); } catch {} }
@@ -394,10 +423,20 @@ export async function onRequestPost({ request, env }) {
       return Response.json({ ok: true, to, sample: isEmpty });
     }
 
+    // Starts a send: the list to send to, and its history row
     case 'recipients': {
+      const error = checkDraft(draft);
+      if (error) return Response.json({ error }, { status: 400 });
       const emails = await audienceEmails(env, payload.audience);
       if (!emails) return Response.json({ error: 'Unknown audience' }, { status: 400 });
-      return Response.json({ emails });
+      const logId = await createLog(env, { subject: draft.subject, audience: payload.audience, total: emails.length });
+      return Response.json({ emails, logId });
+    }
+
+    case 'finish': {
+      const n = Number(payload.failed);
+      if (typeof payload.logId === 'string' && Number.isInteger(n) && n >= 0) await setFailed(env, payload.logId, n);
+      return Response.json({ ok: true });
     }
 
     case 'send': {
@@ -420,6 +459,7 @@ export async function onRequestPost({ request, env }) {
         const failure = await sendOne(env, { to: email, subject: draft.subject, draft, idempotencyKey, listHeaders: true });
         if (failure) failed.push({ email, error: failure }); else sent.push(email);
       }
+      if (typeof payload.logId === 'string') await addSent(env, payload.logId, sent.length);
       return Response.json({ sent, failed, skipped });
     }
 

@@ -45,20 +45,25 @@ functions/
     count.js          # GET  /api/count  — active subscriber count (5min cache)
     unsubscribe.js    # GET  /api/unsubscribe — HMAC-verified one-click unsubscribe
   admin/              # all behind HTTP Basic auth: any username, ADMIN_KEY as the password
-    index.js          # GET  /admin — overview: numbers, latest signups, links to every admin page
-    signups.js        # GET  /admin/signups — every signup, beta testers, unsubscribes
+    index.js          # GET  /admin — overview: numbers, signups per week, latest signups, last email
+    signups.js        # GET/POST /admin/signups — every signup with search, filters, CSV
+                      #   (?format=csv) and per-person resubscribe / unsubscribe / beta / delete
     broadcast.js      # GET/POST /admin/broadcast — write, preview, test and send an email
                       #   to everyone or beta testers only, in batches, with a retry for failures
 
 lib/
   security.js         # escaping, email check, admin auth, unsubscribe tokens, rate limit
   admin-layout.js     # shared admin page shell, nav and security headers
-  broadcast-email.js  # the branded waitlist email (escaped) and draft checks
+  broadcast-email.js  # the waitlist email (escaped) and draft checks
+  broadcast-log.js    # history of sent waitlist emails (works before migration 0005 too)
+  email-shell.js      # the shared layout of every email the site sends
 
 migrations/
   0001_init.sql       # WaitlistSignup table
   0002_unsubscribe.sql
   0003_beta_tester.sql
+  0004_rate_limit.sql
+  0005_broadcast_log.sql  # sent-email history for /admin
 
 wrangler.toml         # Pages config, D1 binding
 ```
