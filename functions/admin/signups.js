@@ -24,7 +24,7 @@ export async function onRequestGet({ request, env }) {
 
   const content = `
     <p class="eyebrow">Admin</p>
-    <h1>Waitlist signups</h1>
+    <h1>Waitlist <em>signups</em></h1>
     <p class="subtitle">Everyone who joined at sproutaac.org, newest first. Times are Arizona time.</p>
     <div class="stats">
       <div class="stat"><div class="stat-num">${active}</div><div class="stat-label">Subscribed</div></div>
@@ -42,15 +42,15 @@ export async function onRequestGet({ request, env }) {
     <style>
       .table-card { padding: 0; overflow-x: auto; }
       table { width: 100%; border-collapse: collapse; }
-      thead { background: var(--forest); }
-      th { padding: 14px 20px; text-align: left; font-size: 10px; font-weight: 600; letter-spacing: 2px; text-transform: uppercase; color: var(--fresh); }
+      thead { background: var(--warm); border-bottom: 1.5px solid var(--line); }
+      th { padding: 14px 24px; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); }
       tbody tr { border-bottom: 1px solid var(--line); }
       tbody tr:last-child { border-bottom: none; }
-      tbody tr:hover { background: #F5FDF8; }
-      td { padding: 13px 20px; font-size: 14px; }
-      td.num { color: #9A958C; font-size: 12px; width: 48px; }
+      tbody tr:hover { background: var(--cream); }
+      td { padding: 14px 24px; font-size: 15px; }
+      td.num { color: var(--muted); font-size: 13px; width: 56px; }
       td.email { font-weight: 500; color: var(--forest); word-break: break-all; }
-      td.date { color: var(--muted); font-size: 13px; white-space: nowrap; }
+      td.date { color: var(--muted); font-size: 14px; white-space: nowrap; }
       tr.unsub td { opacity: 0.55; }
       .empty { text-align: center; padding: 60px 20px; color: var(--muted); font-style: italic; }
     </style>`;

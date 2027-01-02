@@ -94,7 +94,7 @@ export async function onRequestGet({ request, env }) {
 
   const content = `
     <p class="eyebrow">Admin</p>
-    <h1>Email the waitlist</h1>
+    <h1>Email the <em>waitlist</em></h1>
     <p class="subtitle">Sent from <strong>Sprout AAC &lt;hello@sproutaac.org&gt;</strong> in the Sprout design, each with its own unsubscribe link.</p>
 
     <form id="draft" class="card" novalidate>
@@ -135,7 +135,7 @@ export async function onRequestGet({ request, env }) {
     <section class="card" aria-labelledby="preview-h">
       <h2 id="preview-h">2. Preview</h2>
       <p class="section-note">Exactly what people will get. Until you write something, it shows the sample test email.</p>
-      <iframe id="preview" title="Email preview" sandbox="" style="width:100%;height:620px;border:1.5px solid var(--line);border-radius:12px;background:#FAF7F2"></iframe>
+      <iframe id="preview" title="Email preview" sandbox="" style="width:100%;height:620px;border:1.5px solid var(--line);border-radius:16px;background:#FAF7F2"></iframe>
     </section>
 
     <section class="card" aria-labelledby="test-h">
@@ -178,7 +178,7 @@ export async function onRequestGet({ request, env }) {
     </section>
 
     <style>
-      .choice { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--charcoal); margin: 0 0 10px; cursor: pointer; }
+      .choice { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--charcoal); margin: 0 0 10px; cursor: pointer; }
       .choice input { width: 18px; height: 18px; accent-color: var(--forest); }
       .choice input:disabled + * , .choice:has(input:disabled) { opacity: 0.5; cursor: not-allowed; }
       .count { color: var(--muted); font-weight: 400; }

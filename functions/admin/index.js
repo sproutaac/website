@@ -28,7 +28,7 @@ export async function onRequestGet({ request, env }) {
 
   const content = `
     <p class="eyebrow">Admin</p>
-    <h1>Overview</h1>
+    <h1>Sprout at a <em>glance</em></h1>
     <p class="subtitle">Everything for sproutaac.org in one place. Bookmark this page: <strong>sproutaac.org/admin</strong></p>
 
     <div class="stats">
@@ -59,12 +59,12 @@ export async function onRequestGet({ request, env }) {
 
     <style>
       .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin-bottom: 20px; }
-      .tile { display: block; background: white; border: 1.5px solid var(--line); border-radius: 18px; padding: 24px; text-decoration: none; color: var(--charcoal); transition: border-color 0.15s, transform 0.15s; }
-      .tile:hover { border-color: var(--green); transform: translateY(-2px); }
-      .tile p { color: var(--muted); font-size: 14px; margin-bottom: 14px; }
-      .tile-go { color: var(--green); font-weight: 600; font-size: 14px; }
+      .tile { display: block; background: white; border: 1.5px solid var(--line); border-radius: 20px; padding: 28px; text-decoration: none; color: var(--charcoal); transition: border-color 0.15s, transform 0.15s; }
+      .tile:hover { border-color: var(--mid); transform: translateY(-2px); box-shadow: 0 8px 24px rgba(15, 92, 46, 0.08); }
+      .tile p { color: var(--muted); font-size: 15px; margin-bottom: 16px; }
+      .tile-go { color: var(--forest); font-weight: 600; font-size: 14px; }
       .recent { list-style: none; margin: 10px 0 16px; }
-      .recent li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+      .recent li { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
       .recent li:last-child { border-bottom: none; }
       .r-email { font-weight: 500; color: var(--forest); word-break: break-all; }
       .r-date { color: var(--muted); font-size: 13px; }
