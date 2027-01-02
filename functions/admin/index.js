@@ -3,7 +3,7 @@
 
 import { escapeHtml, requireAdmin } from '../../lib/security.js';
 import { adminPage, formatDate, makeNonce } from '../../lib/admin-layout.js';
-import { recentLogs } from '../../lib/broadcast-log.js';
+import { logTotals, recentLogs } from '../../lib/broadcast-log.js';
 
 const WEEKS = 12;
 const DAY = 24 * 60 * 60 * 1000;
@@ -66,7 +66,7 @@ export async function onRequestGet({ request, env }) {
   if (denied) return denied;
 
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString();
-  const [stats, recent, dates, logs] = await Promise.all([
+  const [stats, recent, dates, logs, totals] = await Promise.all([
     env.DB.prepare(
       `SELECT SUM(unsubscribed = 0) AS active,
               SUM(unsubscribed = 0 AND betaTester = 1) AS beta,
@@ -80,6 +80,7 @@ export async function onRequestGet({ request, env }) {
     env.DB.prepare(`SELECT createdAt FROM "WaitlistSignup" WHERE createdAt >= ?`)
       .bind(new Date(Date.now() - (WEEKS * 7 + 1) * DAY).toISOString()).all(),
     recentLogs(env, 1),
+    logTotals(env),
   ]);
   const weeks = weeklyCounts(dates.results.map(r => r.createdAt));
   const lastEmail = logs?.[0];
@@ -103,6 +104,7 @@ export async function onRequestGet({ request, env }) {
       <div class="stat"><div class="stat-num">${n(stats.beta)}</div><div class="stat-label">Beta testers</div></div>
       <div class="stat"><div class="stat-num">${n(stats.week)}</div><div class="stat-label">Joined this week</div></div>
       <div class="stat"><div class="stat-num">${n(stats.total)}</div><div class="stat-label">All signups</div></div>
+      <a class="stat stat-link" href="/admin/broadcast#history-h"><div class="stat-num">${totals ? totals.emails : '&ndash;'}</div><div class="stat-label">Waitlist emails sent</div>${totals ? `<div class="stat-sub">${totals.deliveries} deliver${totals.deliveries === 1 ? 'y' : 'ies'}</div>` : ''}</a>
     </div>
 
     <div class="tiles">
@@ -143,6 +145,9 @@ export async function onRequestGet({ request, env }) {
       .r-email { font-weight: 500; color: var(--forest); word-break: break-all; }
       .r-date { color: var(--muted); font-size: 13px; }
       .see-all { font-size: 14px; font-weight: 600; }
+      .stat-link { text-decoration: none; color: inherit; transition: border-color 0.15s; }
+      .stat-link:hover { border-color: var(--mid); }
+      .stat-sub { font-size: 12px; color: var(--muted); opacity: 0.8; }
       .tile-note { font-size: 13px !important; background: var(--cream); border-radius: 10px; padding: 8px 12px; }
       .chart { width: 100%; height: auto; display: block; overflow: visible; }
       .c-val { font: 600 11px var(--font-sans); fill: var(--charcoal); }

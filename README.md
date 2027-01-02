@@ -64,6 +64,7 @@ migrations/
   0003_beta_tester.sql
   0004_rate_limit.sql
   0005_broadcast_log.sql  # sent-email history for /admin
+  0006_broadcast_log_draft.sql  # keeps the full email with each history row
 
 wrangler.toml         # Pages config, D1 binding
 ```

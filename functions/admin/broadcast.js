@@ -11,7 +11,7 @@
 import { escapeHtml, isValidEmail, makeUnsubToken, requireAdmin } from '../../lib/security.js';
 import { adminPage, isSameOriginJson, makeNonce } from '../../lib/admin-layout.js';
 import { SAMPLE_DRAFT, buildEmailHtml, buildEmailText, checkDraft, pickDraft } from '../../lib/broadcast-email.js';
-import { addSent, createLog, recentLogs, setFailed } from '../../lib/broadcast-log.js';
+import { addSent, createLog, getLog, recentLogs, setFailed } from '../../lib/broadcast-log.js';
 import { formatDate } from '../../lib/admin-layout.js';
 
 const FROM = 'Sprout AAC <hello@sproutaac.org>';
@@ -45,8 +45,14 @@ async function sendOne(env, { to, subject, draft, idempotencyKey, listHeaders })
     html: buildEmailHtml(draft, unsub),
     text: buildEmailText(draft, unsub),
   };
+  // A unique X-Entity-Ref-ID stops Gmail grouping emails with similar
+  // subjects (a test and the real send) into one conversation. Real sends
+  // derive it from the idempotency key, since a retry must be byte-for-byte
+  // the same request; tests get a fresh one each time.
+  body.headers = { 'X-Entity-Ref-ID': idempotencyKey ? (await sha256Hex(idempotencyKey)).slice(0, 32) : crypto.randomUUID() };
   if (listHeaders) {
-    body.headers = { 'List-Unsubscribe': `<${unsub}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' };
+    body.headers['List-Unsubscribe'] = `<${unsub}>`;
+    body.headers['List-Unsubscribe-Post'] = 'List-Unsubscribe=One-Click';
   }
   const headers = { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' };
   if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
@@ -99,7 +105,7 @@ export async function onRequestGet({ request, env }) {
     : logs.length
       ? `<ul class="history">${logs.map(l => `
           <li>
-            <span class="h-subject">${escapeHtml(l.subject)}</span>
+            <button type="button" class="h-open" data-log="${escapeHtml(l.id)}" data-subject="${escapeHtml(l.subject)}" data-meta="${escapeHtml(`${formatDate(l.createdAt)} \u00b7 ${groupName[l.audience] || l.audience} \u00b7 ${l.sent} of ${l.total} sent`)}"><span class="h-subject">${escapeHtml(l.subject)}</span></button>
             <span class="h-meta">${formatDate(l.createdAt)} &middot; ${groupName[l.audience] || escapeHtml(l.audience)} &middot; ${l.sent} of ${l.total} sent${l.failed ? ` &middot; <span class="h-failed">${l.failed} didn\u2019t get it</span>` : ''}</span>
           </li>`).join('')}</ul>`
       : '<p class="section-note">Nothing sent yet. Tests aren\u2019t listed here.</p>';
@@ -192,15 +198,33 @@ export async function onRequestGet({ request, env }) {
 
     <section class="card" aria-labelledby="history-h">
       <h2 id="history-h">Sent emails</h2>
-      <p class="section-note">Every waitlist email sent from this page, newest first.</p>
+      <p class="section-note">Every waitlist email sent from this page, newest first. Click one to see it.</p>
       ${history}
     </section>
+
+    <dialog id="viewer" aria-labelledby="v-title">
+      <h2 id="v-title"></h2>
+      <p class="v-meta" id="v-meta"></p>
+      <iframe id="v-frame" title="The email as sent" sandbox=""></iframe>
+      <p class="notice notice-warn" id="v-missing" hidden>This email was sent before full emails were saved, so only its subject and counts are in the history.</p>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" id="v-reuse">Use as a new draft</button>
+        <button type="button" class="btn btn-secondary" id="v-close">Close</button>
+      </div>
+    </dialog>
 
     <style>
       .history { list-style: none; }
       .history li { display: flex; flex-direction: column; gap: 2px; padding: 12px 0; border-bottom: 1px solid var(--line); }
       .history li:last-child { border-bottom: none; }
-      .h-subject { font-weight: 600; color: var(--charcoal); }
+      .h-subject { font-weight: 600; color: var(--forest); }
+      .h-open { all: unset; cursor: pointer; align-self: flex-start; }
+      .h-open:hover .h-subject, .h-open:focus-visible .h-subject { text-decoration: underline; text-underline-offset: 3px; }
+      .h-open:focus-visible { outline: 2px solid var(--green); outline-offset: 3px; border-radius: 4px; }
+      #viewer { margin: auto; border: 1.5px solid var(--line); border-radius: 20px; padding: 24px; width: min(760px, calc(100% - 32px)); max-height: calc(100vh - 48px); box-shadow: 0 24px 64px rgba(28,28,26,0.18); color: var(--charcoal); }
+      #viewer::backdrop { background: rgba(28, 28, 26, 0.35); }
+      #viewer iframe { width: 100%; height: 60vh; border: 1.5px solid var(--line); border-radius: 14px; background: #FAF7F2; margin: 14px 0 18px; }
+      #viewer .v-meta { color: var(--muted); font-size: 14px; }
       .h-meta { font-size: 14px; color: var(--muted); }
       .h-failed { color: #9B2C1F; }
       .choice { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--charcoal); margin: 0 0 10px; cursor: pointer; }
@@ -312,6 +336,41 @@ export async function onRequestGet({ request, env }) {
       sending = on;
       document.querySelectorAll('#draft input, #draft textarea, input[name=audience], #send-btn, #test-btn').forEach(el => { el.disabled = on || (el.name === 'audience' && counts[el.value] === 0); });
     }
+
+    // History: open a sent email, and reuse it as a draft
+    let viewing = null;
+    document.querySelectorAll('.h-open').forEach(btn => btn.addEventListener('click', async () => {
+      $('v-title').textContent = btn.dataset.subject;
+      $('v-meta').textContent = btn.dataset.meta;
+      $('v-frame').srcdoc = '';
+      $('v-frame').hidden = false;
+      $('v-missing').hidden = true;
+      $('v-reuse').hidden = true;
+      $('viewer').showModal();
+      try {
+        const r = await post({ action: 'view', logId: btn.dataset.log });
+        if (r.missing) { $('v-frame').hidden = true; $('v-missing').hidden = false; return; }
+        viewing = r.draft;
+        $('v-frame').srcdoc = r.html;
+        $('v-reuse').hidden = false;
+      } catch (e) {
+        $('v-frame').hidden = true;
+        $('v-missing').textContent = e.message;
+        $('v-missing').hidden = false;
+      }
+    }));
+    $('v-close').addEventListener('click', () => $('viewer').close());
+    $('v-reuse').addEventListener('click', () => {
+      if (!viewing) return;
+      const hasDraft = fields.some(f => $(f).value.trim());
+      if (hasDraft && !confirm('Replace what you\u2019ve written with this email?')) return;
+      fields.forEach(f => { $(f).value = viewing[f] || ''; });
+      try { localStorage.setItem(STORE, JSON.stringify(draft())); } catch {}
+      $('draft-saved').textContent = 'Loaded from the history. Edit it, then send a test.';
+      $('viewer').close();
+      refreshPreview();
+      $('draft').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
 
     let logId = null;
     async function sendTo(emails, d, aud) {
@@ -429,8 +488,16 @@ export async function onRequestPost({ request, env }) {
       if (error) return Response.json({ error }, { status: 400 });
       const emails = await audienceEmails(env, payload.audience);
       if (!emails) return Response.json({ error: 'Unknown audience' }, { status: 400 });
-      const logId = await createLog(env, { subject: draft.subject, audience: payload.audience, total: emails.length });
+      const logId = await createLog(env, { subject: draft.subject, audience: payload.audience, total: emails.length, draft });
       return Response.json({ emails, logId });
+    }
+
+    // A sent email from the history, exactly as it went out
+    case 'view': {
+      const log = typeof payload.logId === 'string' ? await getLog(env, payload.logId) : null;
+      if (!log) return Response.json({ error: 'That email isn\u2019t in the history.' }, { status: 404 });
+      if (!log.draft) return Response.json({ missing: true });
+      return Response.json({ draft: log.draft, html: buildEmailHtml(pickDraft(log.draft), 'https://sproutaac.org/api/unsubscribe') });
     }
 
     case 'finish': {
