@@ -129,7 +129,7 @@ export async function onRequestGet({ request, env }) {
       <div class="field">
         <label for="body">Message</label>
         <textarea id="body" rows="9" placeholder="Write your message here. Leave a blank line between paragraphs."></textarea>
-        <p class="hint">A blank line starts a new paragraph.</p>
+        <p class="hint">A blank line starts a new paragraph. Start lines with "- " for a bulleted list.</p>
       </div>
       <p class="label">Button <span class="label-note">(optional)</span></p>
       <div class="row">
